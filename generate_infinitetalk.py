@@ -17,7 +17,7 @@ from PIL import Image
 import subprocess
 
 import wan
-from wan.configs import SIZE_CONFIGS, SUPPORTED_SIZES, WAN_CONFIGS
+from wan.configs import SIZE_CONFIGS, SUPPORTED_SIZES, WAN_CONFIGS, Enable_Flash_Attention
 from wan.utils.utils import str2bool, is_video, split_wav_librosa
 from wan.utils.multitalk_utils import save_video_ffmpeg
 from kokoro import KPipeline
@@ -275,9 +275,17 @@ def _parse_args():
     return args
 
 def custom_init(device, wav2vec):    
-    audio_encoder = Wav2Vec2Model.from_pretrained(wav2vec, local_files_only=True).to(device)
+    audio_encoder = Wav2Vec2Model.from_pretrained(
+        wav2vec, 
+        local_files_only=True,
+        attn_implementation = Enable_Flash_Attention and "flash_attention_2" or "eager",
+    ).to(device)
     audio_encoder.feature_extractor._freeze_parameters()
-    wav2vec_feature_extractor = Wav2Vec2FeatureExtractor.from_pretrained(wav2vec, local_files_only=True)
+    wav2vec_feature_extractor = Wav2Vec2FeatureExtractor.from_pretrained(
+        wav2vec, 
+        local_files_only=True,
+        attn_implementation = Enable_Flash_Attention and "flash_attention_2" or "eager",
+    )
     return wav2vec_feature_extractor, audio_encoder
 
 def loudness_norm(audio_array, sr=16000, lufs=-23):

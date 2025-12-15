@@ -8,6 +8,7 @@ import importlib
 import os
 import random
 import sys
+import time
 import types
 from contextlib import contextmanager
 from functools import partial
@@ -218,9 +219,11 @@ class InfiniteTalkPipeline:
                                 f"{checkpoint_dir}/diffusion_pytorch_model-00007-of-00007.safetensors",
                                 f"{infinitetalk_dir}"]
                 merged_state_dict = {}
-                for weight_file in weight_files:
+                for idx, weight_file in enumerate(weight_files):
+                    start_time = time.time()
                     sd = load_file(weight_file)
                     merged_state_dict.update(sd)
+                    logging.info(f"loading infinitetalk weights {weight_file} idx={idx} total={len(weight_files)} use_time={time.time()-start_time:.2f}s")
                 self.model.load_state_dict(merged_state_dict)
                 
             else:
@@ -241,7 +244,7 @@ class InfiniteTalkPipeline:
             for lora_path, lora_scale in zip(lora_dir, lora_scales):
                 lora_name = lora_wrapper.load_lora(lora_path)
                 lora_wrapper.apply_lora(lora_name, lora_scale, param_dtype=self.param_dtype, device=self.device)
-
+                logging.info(f"Applied LoRA {lora_name} with scale {lora_scale}")
 
     
 

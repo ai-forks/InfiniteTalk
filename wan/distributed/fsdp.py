@@ -7,12 +7,13 @@ from torch.distributed.fsdp import FullyShardedDataParallel as FSDP
 from torch.distributed.fsdp import MixedPrecision, ShardingStrategy
 from torch.distributed.fsdp.wrap import lambda_auto_wrap_policy
 from torch.distributed.utils import _free_storage
+from ..configs.shared_config import DEFAULT_DTYPE
 
 
 def shard_model(
     model,
     device_id,
-    param_dtype=torch.bfloat16,
+    param_dtype=DEFAULT_DTYPE,
     reduce_dtype=torch.float32,
     buffer_dtype=torch.float32,
     process_group=None,

@@ -6,6 +6,8 @@ import gc
 from functools import lru_cache
 from tqdm import tqdm
 
+from .configs.shared_config import DEFAULT_DTYPE
+
 @lru_cache(maxsize=None)
 def GET_DTYPE():
     RUNNING_FLAG = os.getenv("DTYPE")
@@ -35,7 +37,7 @@ class WanLoraWrapper:
             tensor_dict = {key: f.get_tensor(key).to(param_dtype) for key in f.keys()}
         return tensor_dict
 
-    def apply_lora(self, lora_name, alpha=1.0, param_dtype=torch.bfloat16, device='cpu'):
+    def apply_lora(self, lora_name, alpha=1.0, param_dtype=DEFAULT_DTYPE, device='cpu'):
         if lora_name not in self.lora_metadata:
             logger.info(f"LoRA {lora_name} not found. Please load it first.")
 

@@ -12,6 +12,7 @@ from einops import rearrange
 from xfuser.core.long_ctx_attention import xFuserLongContextAttention
 import xformers.ops
 
+from ..configs.shared_config import DEFAULT_DTYPE
 from ..modules.model import sinusoidal_embedding_1d
 from ..utils.multitalk_utils import get_attn_map_with_target, split_token_counts_and_frame_ids, normalize_and_scale
 from ..modules.attention import SingleStreamAttention, SingleStreamMutiAttention
@@ -186,9 +187,9 @@ def usp_attn_forward(self,
                      seq_lens,
                      grid_sizes,
                      freqs,
-                     dtype=torch.bfloat16):
+                     dtype=DEFAULT_DTYPE):
     b, s, n, d = *x.shape[:2], self.num_heads, self.head_dim
-    half_dtypes = (torch.float16, torch.bfloat16)
+    half_dtypes = (torch.float16, DEFAULT_DTYPE)
 
     def half(x):
         return x if x.dtype in half_dtypes else x.to(dtype)
@@ -430,10 +431,10 @@ def usp_attn_forward_multitalk(self,
                      seq_lens,
                      grid_sizes,
                      freqs,
-                     dtype=torch.bfloat16,
+                     dtype=DEFAULT_DTYPE,
                      ref_target_masks=None):
     b, s, n, d = *x.shape[:2], self.num_heads, self.head_dim
-    half_dtypes = (torch.float16, torch.bfloat16)
+    half_dtypes = (torch.float16, DEFAULT_DTYPE)
 
     def half(x):
         return x if x.dtype in half_dtypes else x.to(dtype)

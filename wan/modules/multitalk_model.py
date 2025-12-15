@@ -10,6 +10,7 @@ import torch.nn.functional as F
 from einops import rearrange
 from diffusers import ModelMixin
 from diffusers.configuration_utils import ConfigMixin, register_to_config
+from ..configs.shared_config import DEFAULT_DTYPE
 
 from .attention import flash_attention, SingleStreamMutiAttention
 from ..utils.multitalk_utils import get_attn_map_with_target
@@ -152,7 +153,7 @@ class WanSelfAttention(nn.Module):
         k = rope_apply(k, grid_sizes, freqs)
 
         if USE_SAGEATTN:
-            x = sageattn(q.to(torch.bfloat16), k.to(torch.bfloat16), v, tensor_layout='NHD')
+            x = sageattn(q.to(DEFAULT_DTYPE), k.to(DEFAULT_DTYPE), v, tensor_layout='NHD')
         else:
             x = flash_attention(
                 q=q,

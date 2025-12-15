@@ -2,16 +2,35 @@
 import torch
 from easydict import EasyDict
 
+def enable_flash_attention():
+    """Return bfloat16 when the active GPU supports it, else float16."""
+    if torch.cuda.is_available() and torch.cuda.device_count() > 0:
+        try:
+            device_index = torch.cuda.current_device()
+        except Exception:
+            device_index = 0
+        try:
+            major, _ = torch.cuda.get_device_capability(device_index)
+        except Exception:
+            major = 0
+        if major >= 8:
+            return True
+    return False
+Enable_Flash_Attention = enable_flash_attention()
+print(f"wan shared config enable_flash_attention: {Enable_Flash_Attention}")
+
+DEFAULT_DTYPE = torch.bfloat16 if Enable_Flash_Attention else torch.float16
+print(f"wan shared config default param_dtype: {DEFAULT_DTYPE}")
 #------------------------ Wan shared config ------------------------#
 wan_shared_cfg = EasyDict()
 
 # t5
 wan_shared_cfg.t5_model = 'umt5_xxl'
-wan_shared_cfg.t5_dtype = torch.bfloat16
+wan_shared_cfg.t5_dtype = DEFAULT_DTYPE
 wan_shared_cfg.text_len = 512
 
 # transformer
-wan_shared_cfg.param_dtype = torch.bfloat16
+wan_shared_cfg.param_dtype = DEFAULT_DTYPE
 
 # inference
 wan_shared_cfg.num_train_timesteps = 1000

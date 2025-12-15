@@ -133,8 +133,14 @@ We propose **InfiniteTalk**​​, a novel sparse-frame video dubbing framework.
 ```
 conda create -n multitalk python=3.10
 conda activate multitalk
-pip install torch==2.4.1 torchvision==0.19.1 torchaudio==2.4.1 --index-url https://download.pytorch.org/whl/cu121
-pip install -U xformers==0.0.28 --index-url https://download.pytorch.org/whl/cu121
+
+conda config --set custom_channels.auto https://mirrors.tuna.tsinghua.edu.cn/anaconda/cloud/
+pip config set global.index-url https://pypi.tuna.tsinghua.edu.cn/simple
+pip config set install.trusted-host pypi.tuna.tsinghua.edu.cn
+
+pip install torch==2.7.1 torchvision==0.22.1 torchaudio==2.7.1 --index-url https://mirrors.nju.edu.cn/pytorch/whl/cu126
+pip install -U xformers==0.0.31 --index-url https://mirrors.nju.edu.cn/pytorch/whl/cu126
+pip install triton==3.3.1
 ```
 #### 2. Flash-attn installation:
 ```
@@ -143,7 +149,8 @@ pip install ninja
 pip install psutil 
 pip install packaging
 pip install wheel
-pip install flash_attn==2.7.4.post1
+pip install flash_attn==2.7.4.post1  --no-build-isolation  #win下出错长路径错误
+#conda install -c conda-forge flash-attn==2.7.4 -y
 ```
 
 #### 3. Other dependencies
@@ -208,7 +215,24 @@ Our model is compatible with both 480P and 720P resolutions.
 #### 1. Inference
 
 ##### 1) Run with single GPU
+```
+python generate_infinitetalk.py \
+    --ckpt_dir weights/Wan2.1-I2V-14B-480P \
+    --wav2vec_dir 'weights/chinese-wav2vec2-base' \
+    --infinitetalk_dir weights/InfiniteTalk/single/infinitetalk.safetensors \
+    --input_json examples/single_example_image.json \
+    --size infinitetalk-480 \
+    --sample_steps 40 \
+    --mode streaming \
+    --motion_frame 9 \
+    --offload_model true \
+    --num_persistent_param_in_dit 0 \
+    --mode streaming \
+    --frame_num 41 \
+    --max_frame_num 410 \
+    --save_file infinitetalk_res
 
+```
 
 ```
 python generate_infinitetalk.py \

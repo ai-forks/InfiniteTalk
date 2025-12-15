@@ -254,9 +254,17 @@ def _parse_args():
 
 
 def custom_init(device, wav2vec):    
-    audio_encoder = Wav2Vec2Model.from_pretrained(wav2vec, local_files_only=True).to(device)
+    audio_encoder = Wav2Vec2Model.from_pretrained(
+        wav2vec, 
+        local_files_only=True,
+        attn_implementation = wan.Enable_Flash_Attention and "flash_attention_2" or "eager",
+    ).to(device)
     audio_encoder.feature_extractor._freeze_parameters()
-    wav2vec_feature_extractor = Wav2Vec2FeatureExtractor.from_pretrained(wav2vec, local_files_only=True)
+    wav2vec_feature_extractor = Wav2Vec2FeatureExtractor.from_pretrained(
+        wav2vec, 
+        local_files_only=True,
+        attn_implementation = wan.Enable_Flash_Attention and "flash_attention_2" or "eager",
+    )
     return wav2vec_feature_extractor, audio_encoder
 
 def loudness_norm(audio_array, sr=16000, lufs=-23):

@@ -1,7 +1,9 @@
 # Copyright 2024-2025 The Alibaba Wan Team Authors. All rights reserved.
 import torch
 import torch.nn as nn
+import torch.nn.functional as F
 from einops import rearrange, repeat
+from ..configs.shared_config import DEFAULT_DTYPE
 from ..utils.multitalk_utils import RotaryPositionalEmbedding1D, normalize_and_scale, split_token_counts_and_frame_ids
 from xfuser.core.distributed import (
     get_sequence_parallel_rank,
@@ -22,6 +24,16 @@ try:
 except ModuleNotFoundError:
     FLASH_ATTN_2_AVAILABLE = False
 
+if torch.cuda.is_available():
+    try:
+        major, _ = torch.cuda.get_device_capability()
+    except Exception:
+        major = 0
+    if major < 8:
+        FLASH_ATTN_2_AVAILABLE = False
+        FLASH_ATTN_3_AVAILABLE = False
+        
+print(f"FLASH_ATTN_2_AVAILABLE: {FLASH_ATTN_2_AVAILABLE}, FLASH_ATTN_3_AVAILABLE: {FLASH_ATTN_3_AVAILABLE}")
 import warnings
 
 __all__ = [
@@ -42,7 +54,7 @@ def flash_attention(
     causal=False,
     window_size=(-1, -1),
     deterministic=False,
-    dtype=torch.bfloat16,
+    dtype=DEFAULT_DTYPE,
     version=None,
 ):
     """
@@ -58,7 +70,7 @@ def flash_attention(
     deterministic:  bool. If True, slightly slower and uses more memory.
     dtype:          torch.dtype. Apply when dtype of q/k/v is not float16/bfloat16.
     """
-    half_dtypes = (torch.float16, torch.bfloat16)
+    half_dtypes = (torch.float16, DEFAULT_DTYPE)
     assert dtype in half_dtypes
     assert q.device.type == 'cuda' and q.size(-1) <= 256
 
@@ -68,12 +80,72 @@ def flash_attention(
     def half(x):
         return x if x.dtype in half_dtypes else x.to(dtype)
 
+    def prepare_lens(lens, default_len, device):
+        if lens is None:
+            lens = torch.full((b,), default_len, dtype=torch.int32, device=device)
+        else:
+            lens = lens.to(torch.int32)
+            if lens.device != device:
+                lens = lens.to(device)
+        return lens
+
+    q_lens_tensor = prepare_lens(q_lens, lq, q.device)
+    k_lens_tensor = prepare_lens(k_lens, lk, k.device)
+
+    def sdpa_fallback():
+        out_tensor = q.new_zeros((b, lq, q.size(2), q.size(3)), dtype=out_dtype)
+        left, right = window_size
+        for idx in range(b):
+            cur_q_len = int(q_lens_tensor[idx].item())
+            cur_k_len = int(k_lens_tensor[idx].item())
+            if cur_q_len == 0 or cur_k_len == 0:
+                continue
+            qi = q[idx, :cur_q_len]
+            ki = k[idx, :cur_k_len]
+            vi = v[idx, :cur_k_len]
+            qi = half(qi)
+            ki = half(ki)
+            vi = half(vi)
+            if q_scale is not None:
+                qi = qi * q_scale
+            qi = qi.permute(1, 0, 2).unsqueeze(0)  # [1, H, Lq, D]
+            ki = ki.permute(1, 0, 2).unsqueeze(0)
+            vi = vi.permute(1, 0, 2).unsqueeze(0)
+
+            attn_mask = None
+            attn_is_causal = causal
+            if left != -1 or right != -1:
+                attn_is_causal = False
+                q_idx = torch.arange(cur_q_len, device=qi.device)
+                k_idx = torch.arange(cur_k_len, device=qi.device)
+                mask_allowed = torch.ones(cur_q_len, cur_k_len, dtype=torch.bool, device=qi.device)
+                if left != -1:
+                    mask_allowed &= (k_idx.unsqueeze(0) >= (q_idx.unsqueeze(1) - left))
+                if right != -1:
+                    mask_allowed &= (k_idx.unsqueeze(0) <= (q_idx.unsqueeze(1) + right))
+                attn_mask = ~mask_allowed
+                attn_mask = attn_mask.unsqueeze(0)
+
+            out = F.scaled_dot_product_attention(
+                qi,
+                ki,
+                vi,
+                attn_mask=attn_mask,
+                is_causal=attn_is_causal,
+                dropout_p=dropout_p,
+                scale=softmax_scale)
+            out = out.squeeze(0).permute(1, 0, 2)
+            if out.dtype != out_dtype:
+                out = out.to(out_dtype)
+            out_tensor[idx, :cur_q_len] = out
+        return out_tensor
+
+    if not (FLASH_ATTN_2_AVAILABLE or FLASH_ATTN_3_AVAILABLE):
+        return sdpa_fallback()
+
     # preprocess query
     if q_lens is None:
         q = half(q.flatten(0, 1))
-        q_lens = torch.tensor(
-            [lq] * b, dtype=torch.int32).to(
-                device=q.device, non_blocking=True)
     else:
         q = half(torch.cat([u[:v] for u, v in zip(q, q_lens)]))
 
@@ -81,9 +153,6 @@ def flash_attention(
     if k_lens is None:
         k = half(k.flatten(0, 1))
         v = half(v.flatten(0, 1))
-        k_lens = torch.tensor(
-            [lk] * b, dtype=torch.int32).to(
-                device=k.device, non_blocking=True)
     else:
         k = half(torch.cat([u[:v] for u, v in zip(k, k_lens)]))
         v = half(torch.cat([u[:v] for u, v in zip(v, k_lens)]))
@@ -106,9 +175,9 @@ def flash_attention(
             q=q,
             k=k,
             v=v,
-            cu_seqlens_q=torch.cat([q_lens.new_zeros([1]), q_lens]).cumsum(
+            cu_seqlens_q=torch.cat([q_lens_tensor.new_zeros([1]), q_lens_tensor]).cumsum(
                 0, dtype=torch.int32).to(q.device, non_blocking=True),
-            cu_seqlens_k=torch.cat([k_lens.new_zeros([1]), k_lens]).cumsum(
+            cu_seqlens_k=torch.cat([k_lens_tensor.new_zeros([1]), k_lens_tensor]).cumsum(
                 0, dtype=torch.int32).to(q.device, non_blocking=True),
             seqused_q=None,
             seqused_k=None,
@@ -123,9 +192,9 @@ def flash_attention(
             q=q,
             k=k,
             v=v,
-            cu_seqlens_q=torch.cat([q_lens.new_zeros([1]), q_lens]).cumsum(
+            cu_seqlens_q=torch.cat([q_lens_tensor.new_zeros([1]), q_lens_tensor]).cumsum(
                 0, dtype=torch.int32).to(q.device, non_blocking=True),
-            cu_seqlens_k=torch.cat([k_lens.new_zeros([1]), k_lens]).cumsum(
+            cu_seqlens_k=torch.cat([k_lens_tensor.new_zeros([1]), k_lens_tensor]).cumsum(
                 0, dtype=torch.int32).to(q.device, non_blocking=True),
             max_seqlen_q=lq,
             max_seqlen_k=lk,
@@ -151,7 +220,7 @@ def attention(
     causal=False,
     window_size=(-1, -1),
     deterministic=False,
-    dtype=torch.bfloat16,
+    dtype=DEFAULT_DTYPE,
     fa_version=None,
 ):
     if FLASH_ATTN_2_AVAILABLE or FLASH_ATTN_3_AVAILABLE:

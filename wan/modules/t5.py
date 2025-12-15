@@ -12,6 +12,7 @@ import torch.nn.functional as F
 from safetensors.torch import load_file
 from optimum.quanto import quantize, freeze, qint8,requantize
 
+from ..configs.shared_config import DEFAULT_DTYPE
 from .tokenizers import HuggingfaceTokenizer
 
 __all__ = [
@@ -66,7 +67,7 @@ class T5LayerNorm(nn.Module):
     def forward(self, x):
         x = x * torch.rsqrt(x.float().pow(2).mean(dim=-1, keepdim=True) +
                             self.eps)
-        if self.weight.dtype in [torch.float16, torch.bfloat16]:
+        if self.weight.dtype in [torch.float16, DEFAULT_DTYPE]:
             x = x.type_as(self.weight)
         return self.weight * x
 
@@ -479,7 +480,7 @@ class T5EncoderModel:
     def __init__(
         self,
         text_len,
-        dtype=torch.bfloat16,
+        dtype=DEFAULT_DTYPE,
         device=torch.cuda.current_device(),
         checkpoint_path=None,
         tokenizer_path=None,
