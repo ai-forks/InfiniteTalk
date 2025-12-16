@@ -232,6 +232,22 @@ python generate_infinitetalk.py \
     --max_frame_num 410 \
     --save_file infinitetalk_res
 
+
+python generate_infinitetalk.py \
+    --ckpt_dir weights/Wan2.1-I2V-14B-480P \
+    --wav2vec_dir 'weights/chinese-wav2vec2-base' \
+    --infinitetalk_dir weights/InfiniteTalk/single/infinitetalk.safetensors \
+    --input_json examples/single_example_luxi.json \
+    --size infinitetalk-480 \
+    --sample_steps 40 \
+    --mode streaming \
+    --motion_frame 9 \
+    --offload_model true \
+    --num_persistent_param_in_dit 20 \
+    --mode streaming \
+    --frame_num 41 \
+    --max_frame_num 410 \
+    --save_file res_luxi
 ```
 
 ```
